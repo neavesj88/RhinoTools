@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text Tidy</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #15171a; color: #e6e6e6; font: 12px system-ui, sans-serif; }
+  body { min-width: 0; padding: 6px; display: flex; flex-direction: column; height: 100vh; height: 100dvh; gap: 6px; }
+  button, .toggle, select { font: 600 12px system-ui, sans-serif; border-radius: 5px; border: 1px solid #444; background: #2a2e34; color: #ddd; cursor: pointer; user-select: none; transition: background .12s, border-color .12s; }
+  button:hover, .toggle:hover { filter: brightness(1.15); }
+  button:active, .toggle:active { filter: brightness(1.3); }
+  button:focus-visible, .toggle:has(input:focus-visible) { outline: 2px solid #63b3ed; outline-offset: 1px; }
+  button.primary { background: #2b6cb0; border-color: #3182ce; color: #fff; }
+  button.ok { background: #276749; border-color: #38a169; color: #fff; }
+  button.warn { background: #9b2c2c; border-color: #e53e3e; color: #fff; }
+  .toggles { display: flex; gap: 4px; }
+  .toggle { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; min-height: 30px; padding: 1px 4px; line-height: 1.1; text-align: center; position: relative; color: #999; }
+  .toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .toggle:has(input:checked) { background: #1e4d2b; border-color: #38a169; color: #fff; }
+  .actions { display: flex; gap: 4px; }
+  .actions button { height: 42px; min-width: 0; padding: 0 8px; line-height: 1.1; }
+  .actions .big { flex: 1 1 0; font-size: 16px; }
+  .actions .small { flex: 0 0 auto; font-size: 12px; white-space: nowrap; }
+  .panes { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; min-height: 0; }
+  @media (max-width: 700px) { .panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr; } }
+  .pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 3px; }
+  .label { font-size: 12px; opacity: .7; }
+  .foot { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .mouse { display: flex; align-items: center; gap: 4px; font-size: 12px; opacity: .85; flex: none; }
+  .mouse select { padding: 0 2px; height: 22px; font-weight: 400; }
+  .stats { text-align: right; font-size: 11px; opacity: .7; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  textarea { flex: 1; width: 100%; resize: none; background: #0e1012; color: #e6e6e6; border: 1px solid #333; border-radius: 5px; padding: 4px 6px; font: 13px ui-monospace, Consolas, monospace; white-space: pre; overflow: auto; }
+  @media (max-width: 160px) {
+    body { padding: 3px; gap: 3px; }
+    .toggles, .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+    .toggle { min-height: 26px; font-size: 10px; padding: 1px; }
+    .actions button { height: 32px; }
+    .actions .big { font-size: 13px; }
+    .actions button.ok, .actions button.warn { font-size: 10px; }
+    .actions .small { width: auto; height: 28px; font-size: 10px; white-space: normal; }
+    .foot .label { display: none; }
+    .mouse { flex: 1; min-width: 0; font-size: 10px; }
+    .mouse select { flex: 1; min-width: 0; font-size: 10px; }
+    textarea { font-size: 11px; padding: 3px 4px; }
+    .stats { white-space: normal; text-align: right; line-height: 1.2; }
+  }
+</style>
+</head>
+<body>
+<div class="toggles">
+  <label class="toggle" title="Remove empty lines"><input type="checkbox" id="optEmpty" checked>No blanks</label>
+  <label class="toggle" title="Prepend - where missing"><input type="checkbox" id="optDash" checked>Add "- "</label>
+  <label class="toggle" title="Remove trailing full stop"><input type="checkbox" id="optDot" checked>No end .</label>
+  <label class="toggle" title="Strip leading symbols up to the first letter, number, $ ( ) [ ] or -number, then prepend - "><input type="checkbox" id="optDrew" checked>Drew</label>
+</div>
+<div class="actions">
+  <button class="big" id="paste">Paste</button>
+  <button class="big primary" id="copy">Copy</button>
+  <button class="small" id="copyRich">Copy rich</button>
+  <button class="small" id="clear">Clear</button>
+</div>
+<div class="panes">
+  <div class="pane">
+    <div class="foot"><span class="label" style="flex:1">Input</span>
+      <label class="mouse" title="Select text on a page, press this mouse button: tidied text is copied. Hold Shift for rich copy.">Mouse <select id="optMouse"><option value="off">Off</option><option value="back">Back</option><option value="forward">Fwd</option><option value="middle">Middle</option></select></label>
+    </div>
+    <textarea id="in" spellcheck="false" placeholder="Paste text here"></textarea>
+  </div>
+  <div class="pane">
+    <span class="label">Result</span>
+    <textarea id="out" spellcheck="false" readonly></textarea>
+    <div class="stats" id="outHint"></div>
+  </div>
+</div>
+<script>
+// Text Tidy core: shared by the page UI and the in-page mouse-button content script.
+// Links are held in the text as [text](url). URL brackets/spaces are percent-encoded, text brackets backslash-escaped.
+const LINK_RE = /\[((?:\\.|[^\]\\])*)\]\(([^()\s]+)\)/g;
+const escText = t => t.replace(/[\[\]\\]/g, '\\$&');
+const unescText = t => t.replace(/\\(.)/g, '$1');
+const encUrl = u => u.replace(/[()\s]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+const escHtml = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const DEFAULT_OPTS = { e: true, d: true, p: true, w: true, m: 'forward' };
+const OPTS_KEY = 'ttOpts2';
+
+// Drew: drop everything before the first "real" character. Real = letter, number, ( ) [ ],
+// $ directly before a number, or a minus sign before a number or $number (so "$50", "-5", "-$5" survive).
+function stripLead(l) {
+  let i = 0;
+  while (i < l.length) {
+    const ch = String.fromCodePoint(l.codePointAt(i));
+    if (/[\p{L}\p{N}()\[\]]/u.test(ch)) break;
+    const rest = l.slice(i + 1);
+    if (ch === '$' && /^\p{N}/u.test(rest)) break;
+    if ((ch === '-' || ch === '−') && /^\$?\p{N}/u.test(rest)) break;
+    i += ch.length;
+  }
+  return l.slice(i);
+}
+
+// Leading whitespace is always stripped. "- " format: a hyphen followed by whitespace, or a lone hyphen.
+function process(text, removeEmpty, addDash, removeDot, drew) {
+  let lines = text.replace(/\r\n?/g, '\n').split('\n').map(l => l.trimStart());
+  // Strips one trailing full stop (and any trailing whitespace before it); leaves "..." alone.
+  if (removeDot) lines = lines.map(l => /[^.]\.\s*$|^\.\s*$/.test(l) ? l.replace(/\.\s*$/, '') : l);
+  if (drew) lines = lines.map(stripLead);
+  // Empty = blank, whitespace-only, or a bare "-" bullet with no text.
+  if (removeEmpty) lines = lines.filter(l => !/^-?\s*$/.test(l));
+  if (addDash || drew) lines = lines.map(l => {
+    if (l.trim() === '') return l;
+    if (/^-(\s|$)/.test(l)) return l.replace(/^-\s*/, '- ');
+    return '- ' + l;
+  });
+  return lines.join('\n');
+}
+
+const toPlain = md => md.replace(LINK_RE, (m, t) => unescText(t));
+
+function linkifyBare(t) {
+  return escHtml(t).replace(/https?:\/\/[^\s<"]+/g, u => {
+    const tail = (u.match(/[.,;:!?)\]]+$/) || [''])[0];
+    const url = tail ? u.slice(0, -tail.length) : u;
+    return '<a href="' + url + '">' + url + '</a>' + tail;
+  });
+}
+
+function toHtml(md) {
+  return md.split('\n').map(line => {
+    let html = '', last = 0;
+    for (const m of line.matchAll(LINK_RE)) {
+      html += linkifyBare(line.slice(last, m.index)) + '<a href="' + escHtml(m[2]) + '">' + escHtml(unescText(m[1])) + '</a>';
+      last = m.index + m[0].length;
+    }
+    return html + linkifyBare(line.slice(last));
+  }).join('<br>\n');
+}
+
+// Converts HTML to lines of text, keeping http(s)/mailto links as [text](url).
+function htmlToText(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('script, style, head, title, meta, template').forEach(n => n.remove());
+  const BLOCK = /^(P|DIV|LI|TR|H[1-6]|UL|OL|TABLE|BLOCKQUOTE|PRE|SECTION|ARTICLE|HEADER|FOOTER|DL|DT|DD|HR)$/;
+  let res = '';
+  (function walk(n) {
+    if (n.nodeType === 3) { res += n.nodeValue.replace(/\s+/g, ' '); return; }
+    if (n.nodeType !== 1) return;
+    const t = n.tagName;
+    if (t === 'BR') { res += '\n'; return; }
+    const block = BLOCK.test(t);
+    if (block) res += '\n';
+    if (t === 'TD' || t === 'TH') res += ' ';
+    const href = t === 'A' ? n.getAttribute('href') || '' : '';
+    if (/^(https?:|mailto:)/i.test(href)) {
+      const label = n.textContent.replace(/\s+/g, ' ').trim();
+      if (label) res += '[' + escText(label) + '](' + encUrl(href.trim()) + ')';
+      return;
+    }
+    for (const c of n.childNodes) walk(c);
+    if (block) res += '\n';
+  })(doc.body);
+  return res.replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+const hasLink = html => /<a\s[^>]*href\s*=\s*["']?(https?:|mailto:)/i.test(html);
+
+// Writes plain (and optionally HTML) to the clipboard through a copy event.
+function copyViaEvent(doc, plain, html) {
+  const h = e => { e.clipboardData.setData('text/plain', plain); if (html) e.clipboardData.setData('text/html', html); e.preventDefault(); e.stopImmediatePropagation(); };
+  const w = doc.defaultView;
+  w.addEventListener('copy', h, true);
+  let ok = false;
+  try { ok = doc.execCommand('copy'); } catch (e) {}
+  w.removeEventListener('copy', h, true);
+  return ok;
+}
+
+const $ = id => document.getElementById(id);
+const inp = $('in'), out = $('out'), optEmpty = $('optEmpty'), optDash = $('optDash'), optDot = $('optDot'), optDrew = $('optDrew'), optMouse = $('optMouse');
+const opts = [optEmpty, optDash, optDot, optDrew];
+const isExt = typeof chrome !== 'undefined' && !!(chrome.storage && chrome.storage.local);
+
+const tidy = () => process(inp.value, optEmpty.checked, optDash.checked, optDot.checked, optDrew.checked);
+
+function run() {
+  const md = tidy();
+  out.value = toPlain(md);
+  const n = out.value === '' ? 0 : out.value.split('\n').length;
+  const links = [...md.matchAll(LINK_RE)].length;
+  const words = out.value.split(/\s+/).filter(w => w && w !== '-').length;
+  const pl = (c, w) => c + ' ' + w + (c === 1 ? '' : 's');
+  $('outHint').textContent = [pl(n, 'line'), pl(words, 'word'), pl(out.value.length, 'char')].concat(links ? [pl(links, 'link')] : []).join(' · ');
+}
+
+const timers = {};
+function flash(btn, msg, cls) {
+  btn.dataset.label ??= btn.textContent;
+  clearTimeout(timers[btn.id]);
+  btn.textContent = msg;
+  btn.classList.remove('ok', 'warn');
+  if (cls) btn.classList.add(cls);
+  timers[btn.id] = setTimeout(() => { btn.textContent = btn.dataset.label; btn.classList.remove('ok', 'warn'); }, 1500);
+}
+
+// Plain copy = text only. Rich copy = HTML with clickable links, plus the plain text as fallback.
+async function copy(rich) {
+  const btn = $(rich ? 'copyRich' : 'copy');
+  run();
+  if (!out.value) return flash(btn, 'Empty', 'warn');
+  const md = tidy();
+  const plain = toPlain(md), html = rich ? toHtml(md) : null;
+  try {
+    if (html) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([plain], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]);
+    else await navigator.clipboard.writeText(plain);
+    return flash(btn, 'Copied', 'ok');
+  } catch (e) {}
+  const ok = copyViaEvent(document, plain, html);
+  flash(btn, ok ? 'Copied' : 'Failed', ok ? 'ok' : 'warn');
+}
+
+const saveInput = () => { try { localStorage.setItem('textTidyInput', inp.value); } catch (e) {} };
+
+async function paste() {
+  const btn = $('paste');
+  try {
+    let text = null;
+    if (navigator.clipboard.read) {
+      try {
+        for (const item of await navigator.clipboard.read()) {
+          if (item.types.includes('text/html')) {
+            const html = await (await item.getType('text/html')).text();
+            if (hasLink(html)) { text = htmlToText(html); break; }
+          }
+        }
+      } catch (e) {}
+    }
+    inp.value = text ?? await navigator.clipboard.readText();
+    run(); saveInput(); flash(btn, 'Pasted', 'ok');
+  } catch (e) { inp.focus(); flash(btn, 'Ctrl+V', 'warn'); }
+}
+
+// Ctrl+V: if the clipboard HTML contains links, insert text with [text](url) links; otherwise normal paste.
+// Ctrl+Shift+V always pastes plain.
+inp.addEventListener('paste', e => {
+  const html = e.clipboardData && e.clipboardData.getData('text/html');
+  if (!html || !hasLink(html)) return;
+  e.preventDefault();
+  const text = htmlToText(html);
+  if (!document.execCommand('insertText', false, text)) inp.setRangeText(text, inp.selectionStart, inp.selectionEnd, 'end');
+  run(); saveInput();
+});
+
+// Settings: chrome.storage in the extension (shared with the mouse-button script), localStorage standalone.
+function readOpts() { return { e: optEmpty.checked, d: optDash.checked, p: optDot.checked, w: optDrew.checked, m: optMouse ? optMouse.value : 'off' }; }
+function applyOpts(s) {
+  s = Object.assign({}, DEFAULT_OPTS, s || {});
+  optEmpty.checked = !!s.e; optDash.checked = !!s.d; optDot.checked = !!s.p; optDrew.checked = !!s.w;
+  if (optMouse) optMouse.value = s.m;
+  run();
+}
+function saveOpts() {
+  const o = readOpts();
+  if (isExt) chrome.storage.local.set({ [OPTS_KEY]: o });
+  else try { localStorage.setItem('textTidyOpts4', JSON.stringify(o)); } catch (e) {}
+}
+if (isExt) chrome.storage.local.get(OPTS_KEY, r => applyOpts(r && r[OPTS_KEY]));
+else { let s = null; try { s = JSON.parse(localStorage.getItem('textTidyOpts4')); } catch (e) {} applyOpts(s); }
+if (!isExt && optMouse) optMouse.closest('.mouse').remove();
+
+try { inp.value = localStorage.getItem('textTidyInput') || ''; } catch (e) {}
+inp.addEventListener('input', () => { run(); saveInput(); });
+opts.forEach(o => o.addEventListener('change', () => { saveOpts(); run(); }));
+if (optMouse) optMouse.addEventListener('change', saveOpts);
+$('copy').addEventListener('click', () => copy(false));
+$('copyRich').addEventListener('click', () => copy(true));
+$('paste').addEventListener('click', paste);
+$('clear').addEventListener('click', () => { inp.value = ''; run(); saveInput(); inp.focus(); });
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); copy(e.shiftKey); } });
+run();
+inp.focus();
+</script>
+</body>
+</html>

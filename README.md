@@ -1,6 +1,6 @@
 # Rhino Tools
 
-A collection of PowerShell GUI tools built for the IT team. Each tool is a self-contained `.ps1` script with a WinForms interface.
+A collection of GUI tools built for the IT team. Most are self-contained `.ps1` scripts with a WinForms interface; Text Tidy is a browser page and Chromium extension.
 
 ---
 
@@ -138,6 +138,21 @@ Built to the [Rhino Design Brief](Shared/Rhino_DesignBrief.md). Theme system, bu
 **Important:** Blocking only stops NEW logons. Existing sessions stay until they disconnect or are signed out. Use RhinoShadow for forced sign-outs — RhinoDrain only herds new traffic.
 
 *Made by Jared. Requires the RDS PowerShell module on the local machine and broker connectivity.*
+
+---
+
+## Text Tidy
+
+**`TextTidy/text-tidy.html`** (standalone page) and **`TextTidy/extension/`** (Chromium extension) (v1.7)
+
+The odd one out: a browser tool, not PowerShell. Paste messy text and it comes out as clean `- ` lines ready for ticket notes, then copy it as plain text or with clickable links kept.
+
+**Features:**
+- Toggles for removing blank lines, adding `- `, dropping trailing full stops, and "Drew" mode (strips leading bullets and symbols but keeps `$50`, `-5`, `(1)`)
+- Keeps links from copied web content; **Copy rich** pastes them as clickable links
+- Extension adds a toolbar pop-down (`Alt+Shift+T`), side panel, narrow window, and a mouse-button binding: select text on any page, press Fwd, tidied text is on the clipboard
+
+Usage details and how to load the extension into Chrome, Edge or Brave are in [`TextTidy/README.md`](TextTidy/README.md).
 
 ---
 
